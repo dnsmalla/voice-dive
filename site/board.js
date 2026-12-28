@@ -34,7 +34,7 @@ export function createBoard(svg, onChange = () => {}) {
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   const layer = make("g"), pen = make("circle", { r: 9, class: "pen" }), wash = make("path", { class: "wash", d: `M0 0H900${"q46 30 0 60t0 60".repeat(4)}H0Z` });
   svg.append(layer, pen, wash);
-  let now = { things: [], paper: null }, before = [], ids = 0;
+  let now = { things: [], paper: null }, before = [], ids = 0, about = null, grouped = false, washing = false;
   /** Everything drawn takes its turn, so two quick sentences do not fight for the pen. */
   let turn = Promise.resolve();
   const drawn = new Map();
@@ -57,13 +57,13 @@ export function createBoard(svg, onChange = () => {}) {
     return g;
   }
   function set(next, remember = true) {
-    if (remember) before = [...before.slice(-30), now];
+    if (remember && !grouped) before = [...before.slice(-30), now];
     now = next;
     for (const [id, g] of drawn) if (!now.things.some((t) => t.id === id)) { g.remove(); drawn.delete(id); }
     for (const t of now.things) { if (!drawn.has(t.id)) build(t); place(t); }
-    svg.style.setProperty("--paper", now.paper ? COLOURS[now.paper] : "#ffffff");
+    if (!washing) svg.style.setProperty("--paper", COLOURS[now.paper] ?? "#ffffff");
     svg.setAttribute("aria-label", now.things.length ? `Drawing board with ${now.things.map((t) => (t.kind === "text" ? `the word ${t.text}` : `a ${t.colour} ${t.kind}`)).join(", ")}` : "Empty drawing board");
-    onChange(now);
+    onChange({ ...now, about: find()[0] });
   }
 
   const at = (t, x, y) => { pen.setAttribute("cx", t.x + x * t.size); pen.setAttribute("cy", t.y + y * t.size); };
@@ -94,45 +94,88 @@ export function createBoard(svg, onChange = () => {}) {
     delete svg.dataset.pen; delete g.dataset.drawing;
   }
   function add(t) {
-    const thing = { id: ++ids, size: 1, ...t };
+    const thing = { id: ++ids, ...t };
+    about = thing.id;
     set({ ...now, things: [...now.things, thing] });
     const g = drawn.get(thing.id);
     if (!still.matches) g.dataset.waiting = "";
     turn = turn.then(() => { delete g.dataset.waiting; return trace(thing, g); });
     return thing;
   }
-  /** The last thing, or the last of a kind. */
-  const find = (kind) => now.things.findLast((t) => !kind || t.kind === kind);
-  function change(kind, how) {
-    const t = find(kind);
-    if (!t) return false;
-    set({ ...now, things: now.things.map((o) => (o === t ? { ...t, ...how(t) } : o)) });
+  /**
+   * What a sentence is about. Nothing said: the thing last talked about. `kind`, `was` (its colour) and `first` say which;
+   * `all`: every one of them.
+   */
+  function find(which) {
+    const { kind, was, all, first } = which ?? {};
+    const list = now.things.filter((t) => (!kind || t.kind === kind) && (!was || t.colour === was));
+    return all ? list : [first ? list[0] : list.find((t) => t.id === about) ?? list.at(-1)].filter(Boolean);
+  }
+  /** Keeps a thing on the paper, at any size. */
+  function fit(t) {
+    if (t.kind === "sea") return { ...t, x: 0, y: 0, size: 1 };
+    const wide = t.kind === "text" ? t.text.length * 30 : 0, size = Math.min(2.2, Math.max(0.45, t.size), wide ? Math.max(0.45, 740 / wide) : 9);
+    const [x0, x1, y0, y1] = wide ? [20, Math.max(20, 780 - wide * size), 56 * size, 462] : [72 * size, 800 - 72 * size, 70 * size, 480 - 66 * size];
+    return { ...t, size, x: Math.round(Math.min(x1, Math.max(x0, t.x))), y: Math.round(Math.min(y1, Math.max(y0, t.y))) };
+  }
+  /** Moves on until nothing else is right there. */
+  function free(t) {
+    for (let i = 0; i < 40 && now.things.some((o) => o.kind !== "text" && o.kind !== "sea" && Math.hypot(o.x - t.x, o.y - t.y) < 44); i++) t = fit({ ...t, x: t.x > 640 ? 90 + (i % 3) * 25 : t.x + 85, y: t.x > 640 ? (t.y > 340 ? 110 : t.y + 75) : t.y });
+    return t;
+  }
+  /** False: nothing is different, so there is nothing to take back either. */
+  function change(which, how) {
+    const list = find(which), next = new Map(list.map((t) => [t.id, fit({ ...t, ...how(t) })]));
+    if (!list.length) return false;
+    about = list.at(-1).id;
+    if (list.every((t) => { const n = next.get(t.id); return n.x === t.x && n.y === t.y && n.size === t.size && n.colour === t.colour; })) return false;
+    set({ ...now, things: now.things.map((t) => next.get(t.id) ?? t) });
     return true;
   }
+  const toSide = (t, sides) => { let { x, y } = t; for (const s of [...sides].sort((a) => (a === "middle" ? -1 : 1))) { x = SIDES[s][0] ?? x; y = SIDES[s][1] ?? y; } if (t.kind === "text" && x !== t.x) x -= (t.text.length * 30 * t.size) / 2; return { x, y }; };
+  /** Next to, above or under another thing. */
+  const toThing = (t, { kind, way }) => { const o = find({ kind }).find((x) => x.id !== t.id); return !o ? {} : way === "beside" ? { x: o.x + (o.x > 560 ? -150 : 150), y: o.y } : { x: o.x, y: o.y + (way === "above" ? -130 : 130) }; };
 
   set(now, false);
   return {
     things: () => now.things,
-    draw(kind, { colour, size = 1, side } = {}) {
-      const same = now.things.filter((t) => t.kind === kind).length;
-      const loose = now.things.filter((t) => t.kind !== "text" && !KINDS[t.kind].at).length;
-      let [x, y] = KINDS[kind].at ? KINDS[kind].at : PLACES[loose % PLACES.length];
-      if (KINDS[kind].at && kind !== "sea") { x -= (same % 4) * 130; if (x < 80) x += 560; }
-      if (side && kind !== "sea") { x = SIDES[side][0] ?? x; y = SIDES[side][1] ?? y; }
-      return add({ kind, colour: colour ?? KINDS[kind].colour, x, y, size });
+    about: () => find()[0],
+    draw(kind, { colour, size = 1, sides = [], near } = {}) {
+      const same = now.things.filter((t) => t.kind === kind).length, loose = now.things.filter((t) => t.kind !== "text" && !KINDS[t.kind].at).length;
+      let [x, y] = KINDS[kind].at ?? PLACES[loose % PLACES.length];
+      if (KINDS[kind].at) { x -= (same % 4) * 130; if (x < 80) x += 560; }
+      const t = { kind, colour: colour ?? KINDS[kind].colour, x, y, size };
+      return add(kind === "sea" ? fit(t) : free(fit({ ...t, ...toSide(t, sides), ...(near && toThing(t, near)) })));
     },
-    write(text) { const rows = now.things.filter((t) => t.kind === "text").length; return add({ kind: "text", text: text.slice(0, 22), colour: null, x: 44, y: 88 + (rows % 5) * 62 }); },
-    colour: (colour, kind) => change(kind, () => ({ colour })),
-    resize: (by, kind) => change(kind, (t) => ({ size: t.kind === "sea" ? 1 : Math.min(2.2, Math.max(0.45, t.size * by)) })),
-    move: (dx, dy, kind) => change(kind, (t) => ({ x: Math.min(740, Math.max(40, t.x + dx)), y: Math.min(440, Math.max(50, t.y + dy)) })),
+    write(text, { colour = null, sides = [] } = {}) {
+      const rows = now.things.filter((t) => t.kind === "text").length;
+      const short = text.length > 44 ? `${text.slice(0, 43).replace(/\s+\S*$/, "")}…` : text;
+      const t = fit({ kind: "text", text: short, colour, x: 44, y: 88 + (rows % 5) * 62, size: 1 });
+      return add(sides.length ? fit({ ...t, ...toSide(t, sides) }) : t);
+    },
+    colour: (colour, which) => change(which, () => ({ colour })),
+    resize: (by, which) => change(which, (t) => ({ size: t.size * by })),
+    move: (dx, dy, which) => change(which, (t) => ({ x: t.x + dx, y: t.y + dy })),
+    put: (sides, which) => change(which, (t) => toSide(t, sides)),
+    beside: (near, which) => change(which, (t) => toThing(t, near)),
     paper: (colour) => set({ ...now, paper: colour }),
-    undo() { const last = before.pop(); if (last) set(last, false); return !!last; },
+    /** All that `work` does is one step for undo. */
+    together(work) { const was = now, steps = before; grouped = true; try { work(); } finally { grouped = false; before = now === was ? steps : [...steps.slice(-30), was]; } },
+    canUndo: () => before.length > 0,
+    undo() { const step = before.pop(); if (step) { about = null; set(step, false); } return !!step; },
     /** A wave washes the board. */
     clean() {
+      // The board is empty at once; the drawings go when the wave passes. What is drawn meanwhile stays.
+      const old = [...drawn.values()];
+      drawn.clear();
+      washing = !still.matches;
+      set({ things: [], paper: null });
       turn = turn.then(async () => {
         const over = still.matches ? null : wash.animate([{ transform: "translateX(-980px)" }, { transform: "translateX(-60px)", offset: 0.5 }, { transform: "translateX(860px)" }], { duration: 1300, easing: "ease-in-out" });
         if (over) await nap(650);
-        set({ things: [], paper: null });
+        for (const g of old) g.remove();
+        washing = false;
+        svg.style.setProperty("--paper", COLOURS[now.paper] ?? "#ffffff");
         await over?.finished.catch(() => undefined);
       });
     },

@@ -3,7 +3,7 @@ name: Page
 on:
   push:
     branches: [main]
-    paths: [site/**, assets/voice-kit/web/**, .github/workflows/pages.yml]
+    paths: [site/**, .github/site-test/**, assets/voice-kit/web/**, .github/workflows/pages.yml]
   workflow_dispatch:
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: pages, cancel-in-progress: true }
@@ -13,6 +13,7 @@ jobs:
     environment: { name: github-pages, url: "${{ steps.page.outputs.page_url }}" }
     steps:
       - uses: actions/checkout@v7
+      - run: node --test .github/site-test/*.test.mjs # a page that misunderstands is not published
       - run: cp -R assets/voice-kit/web site/kit
       - uses: actions/upload-pages-artifact@v5
         with: { path: site }

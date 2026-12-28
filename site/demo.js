@@ -4,6 +4,7 @@ import { pcmOf } from "./kit/mic.js";
 import { FRAME, RATE } from "./kit/segmenter.js";
 import { COLOURS, createBoard, icon, KINDS } from "./board.js";
 import { canListen, listen, meant, staysHere } from "./own-voice.js";
+import { HINT, told, understand } from "./understand.js";
 
 const $ = (id) => document.getElementById(id);
 const LINES = {
@@ -19,12 +20,12 @@ const TOUR = ["Draw the sea.", "Draw a boat.", "Draw a yellow sun.", "Draw a fis
 const clips = await fetch("audio/clips.json").then((r) => r.json()).catch(() => ({}));
 
 // ---- the app: a drawing board with ordinary buttons ----------------------------------------------------------------------
-const board = createBoard($("board"), ({ things }) => { const last = things.at(-1)?.colour; for (const b of $("colours").children) b.setAttribute("aria-pressed", String(b.dataset.colour === last)); });
+const board = createBoard($("board"), ({ about }) => { for (const b of $("colours").children) b.setAttribute("aria-pressed", String(b.dataset.colour === about?.colour)); });
 const button = (label, onclick, props = {}) => { const b = Object.assign(document.createElement("button"), { type: "button", onclick, title: label, ...props }); b.setAttribute("aria-label", label); return b; };
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 let wish = {}; // what a spoken "draw" adds to the plain press of a button
 for (const kind of Object.keys(KINDS)) { const b = button(cap(kind), () => { board.draw(kind, wish); wish = {}; }); b.dataset.kind = kind; b.append(icon(kind)); $("shapes").append(b); }
-let which; // the thing a spoken colour is for; a click colours the last one
+let which; // the thing a spoken colour is for; a click colours the last one talked about
 for (const [name, value] of Object.entries(COLOURS)) { const b = button(cap(name), () => { board.colour(name, which); which = undefined; }); b.dataset.colour = name; b.style.background = value; $("colours").append(b); }
 $("undo").onclick = () => board.undo();
 $("wipe").onclick = () => board.clean();
@@ -37,82 +38,50 @@ $("app").addEventListener("click", (e) => {
   setTimeout(() => { delete b.dataset.pressed; }, 900);
 });
 const pressShape = (kind, how) => { wish = how; $("shapes").querySelector(`[data-kind="${kind}"]`).click(); };
-const pressColour = (name, kind) => { which = kind; $("colours").querySelector(`[data-colour="${name}"]`).click(); };
+const pressColour = (name, what) => { which = what; $("colours").querySelector(`[data-colour="${name}"]`).click(); };
 
-// ---- its spoken commands: exact words, no model ---------------------------------------------------------------------------
-const C = Object.keys(COLOURS).join("|"), K = Object.keys(KINDS).join("|"), IT = `(?:it|that|the (${K}))`;
-const on = (kind, say, run) => (board.things().some((t) => !kind || t.kind === kind) ? { say, run } : { say: "Draw something first." });
-const tint = (kind, c) => on(kind, `Now it is ${c}.`, () => pressColour(c, kind));
-const resize = (kind, way) => on(kind, `It is ${way} now.`, () => board.resize(way === "bigger" ? 1.35 : 0.72, kind));
-const move = (kind, way) => on(kind, "Moved.", () => board.move({ left: -130, right: 130 }[way] ?? 0, { up: -80, down: 80 }[way] ?? 0, kind));
-const RULES = [
-  [`(?:draw|sketch|paint|add|make|put)(?: me)? (?:an? |the |another )?(?:(big|small) )?(?:(${C}) )?(${K})(?: (?:on|at|in) the (left|right|middle|top|bottom))?`, ([size, colour, kind, side]) => ({ say: `Here is the ${kind}.`, run: () => pressShape(kind, { colour, side, size: size === "big" ? 1.5 : size === "small" ? 0.65 : 1 }) })],
-  [`(?:paint|make|colou?r|turn|change) the (?:background|paper|board|sky)(?: colou?r)?(?: to)? (${C})`, ([c]) => ({ say: `The background is ${c}.`, run: () => board.paper(c) })],
-  [`(?:make|paint|colou?r|turn|change) ${IT}(?: colou?r)?(?: to| in)? (${C})`, ([kind, c]) => tint(kind, c)],
-  [`(?:make )?(?:${IT} )?(bigger|smaller)`, ([kind, way]) => resize(kind, way)],
-  [`move ${IT} (?:to the )?(left|right|up|down)`, ([kind, way]) => move(kind, way)],
-  ["(?:draw|sketch|paint)(?: me)? (?:something|anything|a picture)(?: else| nice)?", () => { const kind = Object.keys(KINDS).find((k) => !board.things().some((t) => t.kind === k)) ?? "star"; return { say: `Here is the ${kind}.`, run: () => pressShape(kind, {}) }; }],
-  ["(?:delete|remove|erase)(?: .+)?", () => ({ byHand: "Delete drawing" })],
-  ["undo(?: .+)?|go back|take (?:it|that) back", () => ({ say: "Undone.", run: () => $("undo").click() })],
-  ["(?:show|hide)(?: me)? (?:the |a )?grid", () => ({ say: "Done.", run: () => $("grid").click() })],
-  ["(?:clean|clear|wipe)(?: up| off)?(?: (?:it|this|all|everything|(?:the |this )?(?:whole )?(?:board|paper|page|drawing|picture)))?|start (?:over|again)", () => ({ ask: "The whole board will be wiped. Shall I?", say: "All clean.", run: () => board.clean() })],
-].map(([words, act]) => [new RegExp(`^${words}$`), act]);
-/** How people ask, around what they ask for. */
-const POLITE = /^(?:(?:hey|hi|hello|ok|okay|now|so|and|then|please|let's|(?:can|could|will|would) you|i want you to|i would like you to|i'd like you to)[, ]+)+|[, ]+(?:please|for me|now|thanks|thank you)$/gi;
-const SAME = { ship: "boat", sailboat: "boat", ocean: "sea", water: "sea", waves: "sea", home: "house", ball: "circle", box: "square", violet: "purple", magenta: "pink", navy: "blue", larger: "bigger", higher: "up", lower: "down" };
-const simple = (text) => text.toLowerCase().replace(new RegExp(`\\b(?:${Object.keys(SAME).join("|")})\\b`, "g"), (w) => SAME[w]);
-const bare = (text) => text.replace(/[.,!?]+$/g, "").trim().replace(POLITE, "").replace(POLITE, "");
-function one(plain) {
-  const write = /^(?:write|spell) (?:the words? |down )?(.+)$/i.exec(plain);
-  if (write) return { say: "Written.", run: () => void board.write(cap(write[1])) };
-  const low = simple(plain);
-  for (const [words, act] of RULES) { const hit = words.exec(low); if (hit) return act(hit.slice(1)); }
-  return null;
+// ---- its spoken commands: understand.js says what is meant, here it is done ------------------------------------------------
+const GROW = { 1: 1.35, 2: 1.9, "-1": 0.72, "-2": 0.5 };
+const DO = {
+  draw: ({ kind, n, ...how }) => { for (let i = 0; i < n; i++) pressShape(kind, how); },
+  write: (a) => void board.write(a.text, a),
+  colour: (a) => void pressColour(a.colour, a.which), // the colour it has already is no failure
+  size: (a) => board.resize(GROW[a.by], a.which),
+  move: (a) => { const by = a.little ? 0.4 : 1; return board.move(({ left: -130, right: 130 }[a.way] ?? 0) * by, ({ up: -80, down: 80 }[a.way] ?? 0) * by, a.which); },
+  side: (a) => void board.put(a.sides, a.which),
+  near: (a) => void board.beside(a.near, a.which),
+  paper: (a) => void board.paper(a.colour),
+  undo: () => { if (!board.canUndo()) return false; $("undo").click(); },
+  grid: ({ on }) => { if (on !== $("board").hasAttribute("data-grid")) $("grid").click(); },
+  clean: () => void board.clean(),
+  off: () => void session.stop(),
+};
+let lastActs = null, lastSaid = "I can draw, colour, write, move things and clean the board.";
+/** Does it, and answers what came of it: "It is bigger now." is only said when it is. */
+function perform({ acts, lines }) {
+  const said = new Set(), work = () => { for (const a of acts) said.add(told(a, DO[a.do](a) !== false)); };
+  if (acts.some((a) => a.do === "undo")) work(); else board.together(work);
+  if (acts.length && acts.every((a) => !["undo", "clean", "off"].includes(a.do))) lastActs = acts;
+  return [...said, ...lines].filter(Boolean).join(" ");
 }
+let hint = ""; // examples are only shown: said aloud, the microphone would hear them as a wish
 function command(text) {
-  const plain = bare(text);
-  const whole = one(plain);
-  if (whole || /^(?:write|spell|press|type) /i.test(plain)) return whole;
-  // "Draw a house and a tree": one after the other, when every part is something to do at once.
-  const parts = plain.split(/,? and (?:then )?|, /i), all = parts.map((t, i) => one(t) ?? (i > 0 && /^draw /i.test(plain) ? one(`draw ${t}`) : null));
-  if (parts.length > 1 && all.every((x) => x?.run && !x.ask)) return { say: all.map((x) => x.say).join(" "), run: () => { for (const x of all) x.run(); } };
-  return null;
+  const plan = understand(text, board.things(), board.about());
+  hint = "";
+  if (!plan || plan.kit) return null;
+  if (plan.byHand) return { byHand: plan.byHand };
+  if (plan.repeat) return { say: lastSaid };
+  if (plan.again) return lastActs ? { run: () => perform({ acts: lastActs, lines: [] }) } : { say: "What shall I draw?" };
+  hint = plan.hint ?? "";
+  if (!plan.acts.length) return { say: plan.lines.join(" ") };
+  return { ask: plan.acts.some((a) => a.do === "clean") ? "The whole board will be wiped. Shall I?" : undefined, run: () => perform(plan) };
 }
-const THANKS = /\b(?:thank you|thanks|great|nice|good job|well done|cool|wow|beautiful)\b/;
-/** No exact sentence, but it names a colour, a size, a direction or a thing: "make pink", "a bit bigger", "the house in blue". */
-function loosely(text) {
-  const t = simple(bare(text)), all = (words) => [...t.matchAll(new RegExp(`\\b(${words})\\b`, "g"))].map((m) => m[1]);
-  if (/\b(?:not|never|no|why|where|when|who|which)\b|n't\b|^(?:what|how) (?!about)|^(?:is|are|was|does|did|do) /.test(t)) return null;
-  const kind = all(K)[0], colour = all(C).at(-1), size = /\b(?:big|bigger|large|huge)\b/.test(t) ? "bigger" : /\b(?:small|smaller|tiny|little(?! (?:bit|to|more|further|left|right|up|down)\b|$))\b/.test(t) ? "smaller" : null;
-  const way = (/\b(?:move|go|shift|push|slide|put)\b.*\b(left|right|up|down)\b/.exec(t) ?? /^(?:(?:to|the|a|little|bit|more|further) )*(left|right|up|down)$/.exec(t))?.[1];
-  if (!colour && /\b(?:black|brown|gr[ae]y|gold|silver|beige|turquoise)\b/.test(t)) return { say: "I do not have that colour." };
-  if (colour && /\b(?:background|paper|board|sky)\b/.test(t)) return { say: `The background is ${colour}.`, run: () => board.paper(colour) };
-  const draws = /\b(?:draw|sketch|add|another|want|need|give|show)\b/.test(t), there = board.things().some((x) => x.kind === kind);
-  if (kind && (draws || !there || !(colour || size || way))) return THANKS.test(t) && !draws ? null : { say: `Here is the ${kind}.`, run: () => pressShape(kind, { colour, size: { bigger: 1.5, smaller: 0.65 }[size] ?? 1 }) };
-  if (new RegExp(`^(?:draw|sketch) (?!(?:it |that |in )*(?:${C})$)`).test(t)) return null; // a thing it does not know
-  const what = kind ?? (/\b(?:text|words?|writing|letters)\b/.test(t) ? "text" : undefined);
-  const acts = [colour && tint(what, colour), size && resize(what, size), way && move(what, way)].filter(Boolean);
-  if (!acts.length || !acts[0].run) return acts[0] ?? null;
-  return { say: acts.map((a) => a.say).join(" "), run: () => { for (const a of acts) a.run(); } };
-}
-/** Everything else goes to the app's assistant. This one is small: it knows the board and how to be polite. */
-let hint = "";
+/** Of the ways the browser may have heard it, the first that makes sense here. */
+const likely = (ways) => (session.get().waits ? null : ways.find((w) => { const p = understand(meant(w), board.things(), board.about()); return p && !p.cannot; })) ?? ways[0];
+/** Everything else goes to the app's assistant; this page has none. */
 function onText(text) {
-  const t = text.toLowerCase(), things = board.things(), last = things.at(-1);
-  hint = " Try “draw a house”, “make it blue” or “write good morning”.";
-  if (/\b(?:hear me|listening|are you there|hearing me|does (?:it|this) work)\b/.test(t)) return "Yes, I can hear you. What shall I draw?";
-  if (/\b(?:what can (?:you|i)|help|how does|how do|what do i|who are you|what are you|what is this)\b/.test(t)) return "I can draw, colour, write, move things and clean the board.";
-  if (/\b(?:what|how many|describe|see)\b/.test(t) && /\b(?:board|picture|drawing|there|see|draw|drawn)\b/.test(t)) {
-    hint = "";
-    if (!last) return "The board is empty.";
-    return `${things.length === 1 ? "There is one thing" : `There are ${things.length} things`} on the board. The last one is ${last.kind === "text" ? "your text" : `the ${last.kind}`}.`;
-  }
-  const guess = loosely(text);
-  if (guess) { hint = guess.run ? "" : guess.say.includes("colour") ? ` I have ${Object.keys(COLOURS).join(", ")}.` : hint; guess.run?.(); return guess.say; }
-  if (THANKS.test(t)) { hint = ""; return "You are welcome."; }
-  if (/^(?:please )?(?:draw|sketch|paint)\b/.test(t)) return "I cannot draw that yet.";
-  if (/^(?:hello|hi|hey|good (?:morning|afternoon|evening))\b/.test(t)) return "Hello. What shall I draw?";
-  return "I heard you, but I only know about drawing. What shall I draw?";
+  hint = HINT;
+  return understand(text, board.things(), board.about())?.kit ? "I see no button with that name." : "Sorry, I did not understand that.";
 }
 
 // ---- in place of the microphone and the models ------------------------------------------------------------------------
@@ -131,7 +100,14 @@ async function mic(to) {
       language: session.get().language, local, lost: (text) => { why = text; to.onLost(); },
       echo,
       starts: () => push(14, 0.25),
-      heard: (text) => { if (busy) return; if (text) { note("you", `“${meant(text)}”`); words.push(meant(text)); } push(14, 0.25); push(30, 0.0005); },
+      heard: (ways) => {
+        if (busy) return;
+        const text = ways.length ? meant(likely(ways)) : "";
+        if (text) note("you", `“${text}”`);
+        words.push(text);
+        push(14, 0.25); push(30, 0.0005);
+        if (session.get().phase !== "understanding") words.pop(); // it was not taken, so the next one must not get its words
+      },
     });
   }
   feed = to.onFrame;
@@ -159,8 +135,9 @@ const client = {
     if (!own && text === "I'm listening.") { yield pcmOf(new Float32Array(240)); return; }
     note("app", own && text === "I'm listening." ? "I'm listening. Say “draw a boat”." : text + hint);
     hint = "";
+    if (text !== "I'm listening.") lastSaid = text;
     // A line without a recording is left to the computer's own voice.
-    const parts = text.split(/(?<=[.?!]) /).map((s) => clips[`app:${s}`]);
+    const parts = (text.match(/[^.?!]+[.?!…]*/g) ?? [text]).map((s) => s.trim()).map((s) => clips[`app:${s}`]);
     if (parts.includes(undefined)) throw new Error("no recording");
     for (const p of parts) yield pcmOf(await sound(p));
   },
@@ -169,10 +146,12 @@ function note(who, text) { $(`${who}-said`).textContent = text; if (who === "you
 
 // The circle starts low, beside the subtitles, so that its panel does not cover the drawing.
 const KEY = "voice-dive-demo";
-try { if (!localStorage.getItem(`${KEY}.place`)) localStorage.setItem(`${KEY}.place`, '{"x":1,"y":0.94}'); } catch { /* it starts in the middle */ }
+try { if (!localStorage.getItem(`${KEY}.place`)) localStorage.setItem(`${KEY}.place`, '{"x":1,"y":0.94}'); localStorage.removeItem(`${KEY}.language`); } catch { /* it starts in the middle */ }
 const app = mountVoice({ button: document.createElement("button"), client, mic, key: KEY, command, onText });
 const session = app.session;
-session.subscribe((s) => { $("lines").toggleAttribute("data-waits", s.waits !== null); 
+session.subscribe((s) => {
+  if (s.language !== "en") { session.setLanguage("en"); return; } // the sketchbook knows English only
+  $("lines").toggleAttribute("data-waits", s.waits !== null);
   if (before === "speaking" && s.phase !== before) spokeAt = Date.now();
   before = s.phase;
   const mine = own && s.phase !== "off";
@@ -197,6 +176,7 @@ $("voice").onclick = async () => {
   if (own && session.get().phase !== "off") { session.stop(); return; }
   if (!canListen) { note("you", ""); $("app-said").textContent = "This browser cannot turn speech into words. Try Chrome or Safari, or pick a sentence."; return; }
   local = await staysHere();
+  if ($("ask-mic").open) return;
   $("where").textContent = local ? "Your browser turns what you say into words on this computer." : "Your browser turns what you say into words. It may send the sound to its maker for that: Chrome sends it to Google.";
   $("ask-mic").showModal();
 };
@@ -219,7 +199,7 @@ async function say(text) {
     let over = !voice;
     if (voice) { voice.onended = voice.onerror = () => { over = true; }; voice.play().catch(() => { over = true; }); }
     // Loud frames for as long as the voice talks, then the silence that ends an utterance.
-    for (const from = performance.now(); !over || performance.now() - from < 700;) { feed?.(frame(0.25)); await nap((FRAME / RATE) * 1000); }
+    for (const from = performance.now(), end = from + 8000; (!over && performance.now() < end) || performance.now() - from < 700;) { feed?.(frame(0.25)); await nap((FRAME / RATE) * 1000); }
     for (let i = 0; i < 30; i++) feed?.(frame(0.0005));
   } finally { busy = false; }
 }
