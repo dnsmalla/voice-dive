@@ -127,7 +127,7 @@ A command can do one of three things:
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TB
   mic([Microphone]) --> hear["Speech recognition<br/>on your Mac"]
   hear --> words{"What was said?"}
   words -->|your command| run[Your code]
