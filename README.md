@@ -55,7 +55,7 @@ node example/server.mjs
 
 ### Requirements
 
-| | |
+| What | You need |
 |---|---|
 | **Computer** | Mac with Apple silicon, macOS 14 or newer |
 | **Software** | Node 22 or newer |
@@ -94,9 +94,10 @@ mountVoice({
   button: document.getElementById('voice'),
 
   // Your own commands. Return null for everything else.
-  command: (text) => (/^clear the list\.?$/i.test(text)
-    ? { ask: 'The whole list will be emptied. Shall I?', say: 'The list is empty.', run: clearList }
-    : null),
+  command(text) {
+    if (!/^clear the list\.?$/i.test(text)) return null;
+    return { ask: 'Empty the whole list?', say: 'The list is empty.', run: clearList };
+  },
 
   // Everything else: return text, or pieces of text as they arrive.
   onText: (text, { signal }) => askMyAssistant(text, signal),
