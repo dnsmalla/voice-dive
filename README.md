@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://dnsmalla.github.io/voice-dive/"><b>Try the demo</b></a> ·
+  <a href="https://voice-dive.llm-ide.com/"><b>Try the demo</b></a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#add-it-to-your-app">Add it to your app</a> ·
   <a href="#safety">Safety</a> ·
