@@ -1,0 +1,20 @@
+# The project page: site/ with the kit's own page code beside it, so the demo is always the current kit.
+name: Page
+on:
+  push:
+    branches: [main]
+    paths: [site/**, assets/voice-kit/web/**, .github/workflows/pages.yml]
+  workflow_dispatch:
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: true }
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.page.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - run: cp -R assets/voice-kit/web site/kit
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: site }
+      - id: page
+        uses: actions/deploy-pages@v5
