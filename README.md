@@ -1,4 +1,4 @@
-# voice-mode
+# voice-dive
 
 Give a local web app a voice: it listens, answers aloud, presses its own buttons when asked, and asks before anything risky. Speech
 recognition and speech both run **on your Mac**. No cloud service, no account, no API key.
@@ -19,8 +19,8 @@ It is two things in one repository:
 ## Try it
 
 ```bash
-git clone https://github.com/dnsmalla/voice-mode.git
-cd voice-mode/assets/voice-kit
+git clone https://github.com/dnsmalla/voice-dive.git
+cd voice-dive/assets/voice-kit
 node example/server.mjs
 ```
 
@@ -32,7 +32,7 @@ Open the address it prints, press **Voice**, and press **Download** the first ti
 With a coding agent, install the skill and ask for it ("add voice mode to this app"). For Claude Code:
 
 ```bash
-git clone https://github.com/dnsmalla/voice-mode.git ~/.claude/skills/voice-mode
+git clone https://github.com/dnsmalla/voice-dive.git ~/.claude/skills/voice-dive
 ```
 
 By hand, copy `server/` and `web/` from the kit, then:
@@ -92,7 +92,7 @@ button each time the page loads. The Electron notes have not been tried.
 
 **Free for private use. Not free for organizations.** A person may use, change and share it for private purposes. Use by or for a company,
 or any other organization (also a non-profit, a school or a public office), needs a paid licence:
-[open an issue](https://github.com/dnsmalla/voice-mode/issues) to ask for one. The terms are in [LICENSE](LICENSE). The source is open to
+[open an issue](https://github.com/dnsmalla/voice-dive/issues) to ask for one. The terms are in [LICENSE](LICENSE). The source is open to
 read, but this is not an open-source licence.
 
 ## Credits
