@@ -91,5 +91,6 @@
  "app:You are welcome.": "app-90",
  "app:I cannot draw that yet.": "app-91",
  "app:Hello.": "app-92",
- "app:I heard you, but I only know about drawing.": "app-93"
+ "app:I heard you, but I only know about drawing.": "app-93",
+ "app:I do not have that colour.": "app-94"
 }
