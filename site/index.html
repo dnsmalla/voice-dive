@@ -36,22 +36,37 @@
 
 <main>
   <section id="try" aria-labelledby="try-title">
-    <h2 id="try-title">Say something to this list</h2>
-    <p class="intro">Pick a sentence and a recorded voice says it for you. This page cannot hear you, because speech recognition needs the kit on your own Mac. The circle, the commands and the safety rules are the kit’s real code.</p>
+    <h2 id="try-title">Draw something by talking</h2>
+    <div class="intro">
+      <p>Watch the demo play itself, pick a sentence, or press “Use my voice” and talk. The circle, the way buttons are pressed and the safety rules are the kit’s real code. Only the listening differs here: in this page your browser does it, while the kit does it on your Mac.</p>
+      <button class="go" id="play" type="button">Play the demo</button>
+    </div>
     <div class="demo">
       <div class="lines" id="lines" role="group" aria-label="Sentences to say"></div>
-      <div class="app">
-        <div class="bar"><h3>Shopping list</h3><button id="voice" type="button">Voice</button></div>
-        <label>Search <input id="search" type="search" autocomplete="off"></label>
-        <button id="sort" type="button">Sort</button>
-        <button id="wipe" type="button" title="Delete everything">✕</button>
-        <ul id="tasks"></ul>
+      <div class="app" id="app">
+        <div class="bar">
+          <h3>Sketchbook</h3>
+          <button id="grid" type="button">Show grid</button>
+          <button id="undo" type="button">Undo</button>
+          <button id="wipe" type="button">Delete drawing</button>
+          <button id="voice" type="button">Use my voice</button>
+        </div>
+        <div class="tools"><div id="shapes" role="group" aria-label="Shapes"></div><div id="colours" role="group" aria-label="Colours"></div></div>
+        <svg id="board" viewBox="0 0 800 480" role="img" aria-label="Empty drawing board"><defs><pattern id="squares" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40"/></pattern></defs><rect class="paper" width="800" height="480"/><rect class="squares" width="800" height="480" fill="url(#squares)"/></svg>
+        <div class="talk" role="log" aria-label="What was said"><p id="you-said"></p><p id="app-said">Pick a sentence, or use your own voice.</p></div>
       </div>
-      <dl class="talk" id="talk" role="log" aria-label="What was said"></dl>
     </div>
+    <dialog id="ask-mic" aria-labelledby="mic-title">
+      <form method="dialog">
+        <h3 id="mic-title">Talk to the sketchbook?</h3>
+        <p id="where"></p>
+        <p>The page itself keeps nothing. With the kit, all of this happens on your own Mac.</p>
+        <div><button value="yes">Use my microphone</button><button value="no" class="quiet">Not now</button></div>
+      </form>
+    </dialog>
     <form id="own">
-      <label for="own-text">Or type what you would say</label>
-      <input id="own-text" autocomplete="off" maxlength="80" placeholder="Add eggs">
+      <label for="own-text">Or type what you would say, such as “draw a big green star” or “write good morning”</label>
+      <input id="own-text" autocomplete="off" maxlength="80" placeholder="Draw a small house on the left">
       <button type="submit">Say it</button>
     </form>
   </section>
@@ -59,9 +74,9 @@
   <section aria-labelledby="asks-title">
     <h2 id="asks-title">It knows when to wait for you</h2>
     <ul class="rules">
-      <li><q>Open settings</q><p><b>Pressed at once.</b> The button only shows something.</p></li>
-      <li><q>Press sort</q><p><b>Asked first.</b> The button changes something, so you answer yes or no. A yes only counts once you have heard the whole question.</p></li>
-      <li><q>Press delete everything</q><p><b>Never pressed.</b> Deleting, sending, paying and publishing always need your own click.</p></li>
+      <li><q>Press show grid</q><p><b>Pressed at once.</b> The button only shows something.</p></li>
+      <li><q>Press undo</q><p><b>Asked first.</b> The button changes something, so you answer yes or no. A yes only counts once you have heard the whole question.</p></li>
+      <li><q>Press delete drawing</q><p><b>Never pressed.</b> Deleting, sending, paying and publishing always need your own click.</p></li>
     </ul>
   </section>
 

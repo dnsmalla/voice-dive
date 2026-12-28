@@ -1,0 +1,59 @@
+// The visitor's own voice: the browser turns it into words, because the kit's models need a Mac and cannot run in a page.
+const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
+export const canListen = !!Recognition;
+/** True when this browser does it on the computer itself, so the sound goes nowhere. */
+export const staysHere = () => Promise.resolve(Recognition?.available?.({ langs: ["en-US"], processLocally: true })).then((s) => s === "available", () => false);
+const TROUBLE = {
+  "not-allowed": "The browser did not allow the microphone. Allow it for this page, then try again.",
+  "service-not-allowed": "This browser does not allow speech recognition here. Pick a sentence instead.",
+  "audio-capture": "No microphone was found.",
+  network: "The browser's speech recognition could not be reached.",
+};
+
+/** This long without a new word, the browser is told to finish the utterance: by itself it may take very long. */
+const ENOUGH_MS = 1000;
+/** And this long it has for that; then what it wrote so far counts. */
+const FINISH_MS = 1500;
+
+/**
+ * Listens until the returned function is called. `heard(text)`: a whole utterance; `starts()`: somebody began to talk;
+ * `lost(message)`: it cannot go on. `echo(text)`: true when these words are the app's own, back through the microphone.
+ */
+export function listen({ language, local, heard, starts, lost, echo }) {
+  return new Promise((resolve, reject) => {
+    const rec = new Recognition();
+    let open = true, up = false, begun = false, restarts = 0, used = 0, timer;
+    rec.lang = language === "ja" ? "ja-JP" : "en-US";
+    rec.continuous = true;
+    rec.interimResults = true;
+    if (local) rec.processLocally = true;
+    const close = () => { open = false; clearTimeout(timer); rec.onresult = rec.onend = rec.onerror = null; rec.abort(); };
+    const fail = (text) => { const was = up; close(); if (was) lost(text); else reject(new Error(text)); };
+    rec.onstart = () => { if (!up) { up = true; resolve(close); } };
+    rec.onresult = (e) => {
+      restarts = 0;
+      clearTimeout(timer);
+      // One utterance can come in several pieces.
+      const pieces = [...e.results].slice(used), text = pieces.map((p) => p[0].transcript).join(" ").replace(/\s+/g, " ").trim(), mine = text !== "" && !echo(text);
+      if (mine && !begun) { begun = true; starts(); }
+      const done = () => { if (begun) heard(mine ? text : ""); begun = false; };
+      if (pieces.every((p) => p.isFinal)) { used = e.results.length; done(); return; }
+      timer = setTimeout(() => { timer = setTimeout(() => { done(); rec.abort(); }, FINISH_MS); rec.stop(); }, ENOUGH_MS);
+    };
+    rec.onerror = (e) => { if (TROUBLE[e.error]) fail(TROUBLE[e.error]); }; // the others ("no-speech") only end this round
+    // A browser ends it after a silence; it goes on for as long as voice is on.
+    rec.onend = () => {
+      if (!open) return;
+      clearTimeout(timer);
+      if (begun) heard("");
+      begun = false; used = 0;
+      if (++restarts > 20) { fail("The browser stopped listening. Turn voice on again."); return; }
+      setTimeout(() => { if (open) try { rec.start(); } catch { /* it is still running */ } }, 100);
+    };
+    try { rec.start(); } catch (e) { fail(e.message); }
+  });
+}
+
+/** Words the browser writes differently from what was meant here. */
+const MEANT = [[/^right (?!now)/i, "write "], [/^(draw (?:the|a)) (?:see|c)$/i, "$1 sea"], [/\bson\b/i, "sun"], [/\b(make it|turn it) read$/i, "$1 red"], [/\bblew\b/i, "blue"], [/\bbored\b/i, "board"]];
+export const meant = (text) => MEANT.reduce((t, [a, b]) => t.replace(a, b), text);
