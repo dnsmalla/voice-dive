@@ -42,27 +42,54 @@ const pressColour = (name, kind) => { which = kind; $("colours").querySelector(`
 // ---- its spoken commands: exact words, no model ---------------------------------------------------------------------------
 const C = Object.keys(COLOURS).join("|"), K = Object.keys(KINDS).join("|"), IT = `(?:it|that|the (${K}))`;
 const RULES = [
-  [`(?:draw|sketch|paint|add)(?: me)? (?:an? |the |another )?(?:(big|small) )?(?:(${C}) )?(${K})(?: (?:on|at|in) the (left|right|middle|top|bottom))?`, ([size, colour, kind, side]) => ({ say: `Here is the ${kind}.`, run: () => pressShape(kind, { colour, side, size: size === "big" ? 1.5 : size === "small" ? 0.65 : 1 }) })],
-  [`(?:paint|make|colou?r) the (?:background|paper|board|sky) (${C})`, ([c]) => ({ say: `The background is ${c}.`, run: () => board.paper(c) })],
-  [`(?:make|paint|colou?r|turn) ${IT} (${C})`, ([kind, c]) => on(kind, `Now it is ${c}.`, () => pressColour(c, kind))],
-  [`make ${IT} (bigger|smaller)`, ([kind, way]) => on(kind, `It is ${way} now.`, () => board.resize(way === "bigger" ? 1.35 : 0.72, kind))],
+  [`(?:draw|sketch|paint|add|make|put)(?: me)? (?:an? |the |another )?(?:(big|small) )?(?:(${C}) )?(${K})(?: (?:on|at|in) the (left|right|middle|top|bottom))?`, ([size, colour, kind, side]) => ({ say: `Here is the ${kind}.`, run: () => pressShape(kind, { colour, side, size: size === "big" ? 1.5 : size === "small" ? 0.65 : 1 }) })],
+  [`(?:paint|make|colou?r|turn|change) the (?:background|paper|board|sky)(?: colou?r)?(?: to)? (${C})`, ([c]) => ({ say: `The background is ${c}.`, run: () => board.paper(c) })],
+  [`(?:make|paint|colou?r|turn|change) ${IT}(?: colou?r)?(?: to| in)? (${C})`, ([kind, c]) => on(kind, `Now it is ${c}.`, () => pressColour(c, kind))],
+  [`(?:make )?(?:${IT} )?(bigger|smaller)`, ([kind, way]) => on(kind, `It is ${way} now.`, () => board.resize(way === "bigger" ? 1.35 : 0.72, kind))],
   [`move ${IT} (?:to the )?(left|right|up|down)`, ([kind, way]) => on(kind, "Moved.", () => board.move({ left: -130, right: 130 }[way] ?? 0, { up: -80, down: 80 }[way] ?? 0, kind))],
+  ["(?:draw|sketch|paint)(?: me)? (?:something|anything|a picture)(?: else| nice)?", () => { const kind = Object.keys(KINDS).find((k) => !board.things().some((t) => t.kind === k)) ?? "star"; return { say: `Here is the ${kind}.`, run: () => pressShape(kind, {}) }; }],
+  ["(?:delete|remove|erase) .+", () => ({ byHand: "Delete drawing" })],
   ["undo(?: that| it)?", () => ({ say: "Undone.", run: () => $("undo").click() })],
   ["(?:clean|clear|wipe) (?:the )?(?:board|paper|page)", () => ({ ask: "The whole board will be wiped. Shall I?", say: "All clean.", run: () => board.clean() })],
 ].map(([words, act]) => [new RegExp(`^${words}$`), act]);
 const on = (kind, say, run) => (board.things().some((t) => !kind || t.kind === kind) ? { say, run } : { say: "Draw something first." });
-function command(text) {
-  const plain = text.replace(/[.,!?]+$/g, "").trim(), write = /^(?:write|spell) (.+)$/i.exec(plain);
+/** How people ask, around what they ask for. */
+const POLITE = /^(?:(?:hey|hi|hello|ok|okay|now|so|and|then|please|let's|(?:can|could|will|would) you|i want you to|i would like you to|i'd like you to)[, ]+)+|[, ]+(?:please|for me|now|thanks|thank you)$/gi;
+const SAME = { ship: "boat", sailboat: "boat", ocean: "sea", water: "sea", waves: "sea", home: "house", ball: "circle", box: "square" };
+function one(plain) {
+  const write = /^(?:write|spell) (?:the words? |down )?(.+)$/i.exec(plain);
   if (write) return { say: "Written.", run: () => void board.write(cap(write[1])) };
-  for (const [words, act] of RULES) { const hit = words.exec(plain.toLowerCase()); if (hit) return act(hit.slice(1)); }
+  const low = plain.toLowerCase().replace(/\b(?:ship|sailboat|ocean|water|waves|home|ball|box)\b/g, (w) => SAME[w]);
+  for (const [words, act] of RULES) { const hit = words.exec(low); if (hit) return act(hit.slice(1)); }
   return null;
 }
-/** Everything else goes to the app's assistant; this one only knows the board. */
+function command(text) {
+  const plain = text.replace(/[.,!?]+$/g, "").trim().replace(POLITE, "").replace(POLITE, "");
+  const whole = one(plain);
+  if (whole || /^(?:write|spell|press|type) /i.test(plain)) return whole;
+  // "Draw a house and a tree": one after the other, when every part is something to do at once.
+  const parts = plain.split(/,? and (?:then )?|, /i), all = parts.map((t, i) => one(t) ?? (i > 0 && /^draw /i.test(plain) ? one(`draw ${t}`) : null));
+  if (parts.length > 1 && all.every((x) => x?.run && !x.ask)) return { say: all.map((x) => x.say).join(" "), run: () => { for (const x of all) x.run(); } };
+  return null;
+}
+/** Everything else goes to the app's assistant. This one is small: it knows the board and how to be polite. */
+let hint = "";
 function onText(text) {
-  if (!/\b(?:board|picture|drawing|see)\b/i.test(text)) return "In your app, your assistant answers this.";
-  const things = board.things(), last = things.at(-1);
-  if (!last) return "The board is empty.";
-  return `${things.length === 1 ? "There is one thing" : `There are ${things.length} things`} on the board. The last one is ${last.kind === "text" ? "your text" : `the ${last.kind}`}.`;
+  const t = text.toLowerCase(), things = board.things(), last = things.at(-1);
+  hint = " Try “draw a house”, “make it blue” or “write good morning”.";
+  if (/\b(?:hear me|listening|are you there|hearing me|does (?:it|this) work)\b/.test(t)) return "Yes, I can hear you. What shall I draw?";
+  if (/\b(?:what can (?:you|i)|help|how does|how do|what do i|who are you|what are you|what is this)\b/.test(t)) return "I can draw, colour, write, move things and clean the board.";
+  if (/\b(?:what|how many|describe|see)\b/.test(t) && /\b(?:board|picture|drawing|there|see|draw|drawn)\b/.test(t)) {
+    hint = "";
+    if (!last) return "The board is empty.";
+    return `${things.length === 1 ? "There is one thing" : `There are ${things.length} things`} on the board. The last one is ${last.kind === "text" ? "your text" : `the ${last.kind}`}.`;
+  }
+  if (/\b(?:thank you|thanks|great|nice|good job|well done|cool|wow|beautiful)\b/.test(t)) { hint = ""; return "You are welcome."; }
+  const kind = new RegExp(`\\b(${K})\\b`).exec(t.replace(/\b(?:ship|sailboat|ocean|waves|home|ball|box)\b/g, (w) => SAME[w]))?.[1];
+  if (kind && !/\b(?:not|don't|no|why|where|when|who)\b/.test(t)) { hint = ""; pressShape(kind, { colour: new RegExp(`\\b(${C})\\b`).exec(t)?.[1] }); return `Here is the ${kind}.`; }
+  if (/^(?:please )?(?:draw|sketch|paint)\b/.test(t)) return "I cannot draw that yet.";
+  if (/^(?:hello|hi|hey|good (?:morning|afternoon|evening))\b/.test(t)) return "Hello. What shall I draw?";
+  return "I heard you, but I only know about drawing. What shall I draw?";
 }
 
 // ---- in place of the microphone and the models ------------------------------------------------------------------------
@@ -107,7 +134,8 @@ const client = {
     spoken = text;
     // The recorded voice needs no "I'm listening": it would sound as if the page heard the visitor.
     if (!own && text === "I'm listening.") { yield pcmOf(new Float32Array(240)); return; }
-    note("app", own && text === "I'm listening." ? "I'm listening. Say “draw a boat”." : text);
+    note("app", own && text === "I'm listening." ? "I'm listening. Say “draw a boat”." : text + hint);
+    hint = "";
     // A line without a recording is left to the computer's own voice.
     const parts = text.split(/(?<=[.?!]) /).map((s) => clips[`app:${s}`]);
     if (parts.includes(undefined)) throw new Error("no recording");

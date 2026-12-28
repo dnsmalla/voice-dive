@@ -55,5 +55,5 @@ export function listen({ language, local, heard, starts, lost, echo }) {
 }
 
 /** Words the browser writes differently from what was meant here. */
-const MEANT = [[/^right (?!now)/i, "write "], [/^(draw (?:the|a)) (?:see|c)$/i, "$1 sea"], [/\bson\b/i, "sun"], [/\b(make it|turn it) read$/i, "$1 red"], [/\bblew\b/i, "blue"], [/\bbored\b/i, "board"]];
+const MEANT = [[/^(?:drawer|drew|draft|drop|throw|door|jaw|draws|drawing) (an?|the|me|some)\b/i, "draw $1"], [/^draw (?:about|a (?:both|bought|vote|bot|bolt|boot|boats|port))\b/i, "draw a boat"], [/^draw a(n?) (.*)(?:hard|hart|hurt)$/i, "draw a$1 $2heart"], [/^draw a (.*)(?:start|stars)$/i, "draw a $1star"], [/^draw a (.*)(?:fist|phish|fishes)$/i, "draw a $1fish"], [/^draw a (.*)(?:three|trees)$/i, "draw a $1tree"], [/^right (?!now)/i, "write "], [/^(draw(?: the| a)?) (?:see|c|she)$/i, "$1 sea"], [/\bson\b/i, "sun"], [/\b(make it|turn it) read$/i, "$1 red"], [/\bblew\b/i, "blue"], [/\bbored\b/i, "board"]];
 export const meant = (text) => MEANT.reduce((t, [a, b]) => t.replace(a, b), text);

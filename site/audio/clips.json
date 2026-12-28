@@ -84,5 +84,12 @@
  "app:Now it is pink.": "app-83",
  "app:The background is pink.": "app-84",
  "app:Now it is white.": "app-85",
- "app:The background is white.": "app-86"
+ "app:The background is white.": "app-86",
+ "app:Yes, I can hear you.": "app-87",
+ "app:What shall I draw?": "app-88",
+ "app:I can draw, colour, write, move things and clean the board.": "app-89",
+ "app:You are welcome.": "app-90",
+ "app:I cannot draw that yet.": "app-91",
+ "app:Hello.": "app-92",
+ "app:I heard you, but I only know about drawing.": "app-93"
 }
